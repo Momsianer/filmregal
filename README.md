@@ -1,6 +1,6 @@
 # Filmregal
 
-App zum Ordnen von Filmen, Serien und Animes, für den eigenen Proxmox Server.
+App zum Ordnen von Filmen, Serien, Animes und Manga, für den eigenen Proxmox Server.
 
 ## Installieren
 
