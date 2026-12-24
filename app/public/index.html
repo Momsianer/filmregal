@@ -85,6 +85,7 @@ dialog{border:0;padding:0;color:var(--ink);background:var(--bg);width:min(560px,
 .ss{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:2px 16px}.ss::-webkit-scrollbar{display:none}.ss button{flex:none;background:var(--card);border-radius:8px;padding:0 14px;display:flex;align-items:center;gap:6px}.ss svg{width:18px;height:18px}.ss [aria-pressed=true]{background:var(--ink);color:#171B26;font-weight:600}
 .el button{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:6px 0;text-align:left;border-bottom:1px solid #323A4F}.el i{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid var(--edge);display:grid;place-items:center}.el i svg{width:18px;height:18px;stroke-width:3}.el [aria-pressed=true] i{background:var(--gold);border-color:var(--gold);color:var(--onG)}.el b{flex:none;min-width:22px;text-align:right;font-weight:500;color:var(--mut)}.el span{flex:1;overflow-wrap:anywhere;font-size:17px;line-height:1.25}.el [aria-pressed=true] span{color:var(--mut)}
 .srw{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:8px;margin-top:6px}
+#form{padding-bottom:0}.sv{position:sticky;bottom:0;z-index:2;margin:0 -16px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid #323A4F}#edit{scroll-padding:64px 0 90px}
 .er{color:var(--red);min-height:0}
 #toast{position:fixed;z-index:9;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom));max-width:440px;margin:auto;background:var(--ink);color:#171B26;border-radius:10px;padding:4px 14px;min-height:50px;display:flex;align-items:center;justify-content:space-between;gap:12px}#toast button{font-weight:600;color:#7A3500;padding:0 6px}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:14px}.cal span{height:38px;display:grid;place-items:center;border-radius:5px}.cal .z{background:var(--card)}.cal .h{background:var(--gold);color:var(--onG);font-weight:600}.cal .t{outline:2px solid var(--ink)}
@@ -109,8 +110,8 @@ dialog{border:0;padding:0;color:var(--ink);background:var(--bg);width:min(560px,
 <div class="f"><label for="e-l">Eigene Listen</label><input id="e-l" placeholder="Winterabend, Mit Freunden" list="dl"><datalist id="dl"></datalist></div>
 <div class="f"><label for="e-b">Beschreibung</label><textarea id="e-b" rows="3"></textarea></div>
 <div class="f" id="cw" hidden><span class="l">Eigenes Cover</span><div class="row"><div id="cp"></div><button type="button" class="b" data-a="cov">Foto wählen</button><button type="button" class="b" data-a="covx" id="covx">Entfernen</button></div><input type="file" id="cf" accept="image/*" hidden></div>
-<button class="b g w" id="e-save">Speichern</button>
 <button type="button" class="b w" data-a="bulk" id="e-bulk">Mehrere Titel auf einmal eintragen</button>
+<div class="sv"><button class="b g w" id="e-save">Speichern</button></div>
 </form></dialog>
 <dialog id="bulk" aria-labelledby="bh"><div class="hd"><h2 id="bh">Mehrere Titel eintragen</h2><button data-a="close" aria-label="Schließen"><svg class="i"><use href="#x"/></svg></button></div><div class="in">
 <div class="f"><label for="b-t">Ein Titel pro Zeile</label><textarea id="b-t" rows="8"></textarea></div>
