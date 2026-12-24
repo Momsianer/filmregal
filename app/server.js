@@ -43,11 +43,14 @@ async function tm(p,a={},k=key){const u=new URL(TMDB+'/3'+p);u.searchParams.set(
 let aq=Promise.resolve(),al=0;
 const ani=(query,variables)=>{const p=aq.then(async()=>{for(let n=0;;n++){const w=al+2100-Date.now();if(w>0&&!process.env.ANI_URL)await new Promise(z=>setTimeout(z,w));al=Date.now();const r=await get(ANI,{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({query,variables})});if(r.status===429&&n<1){await new Promise(z=>setTimeout(z,Math.min(65,+r.headers.get('retry-after')||60)*1000));continue}if(!r.ok)throw new Fehler(502,'AniList antwortet gerade nicht.');return(await r.json()).data}});aq=p.catch(()=>{});return p};
 const isAni=x=>x.original_language==='ja'&&(x.genre_ids||[]).includes(16);
-async function search(art,s){const out=[],err=[];const add=async f=>{try{out.push(...await f())}catch(e){err.push(e)}};const jobs=[];
+// Gleiche Suchen 10 Minuten merken, das spart Anfragen beim Tippen
+const merk=new Map();
+async function search(art,s,schnell){const k=[art,!!schnell&&art==='Anime',s.toLowerCase().replace(/\s+/g,' ').trim()].join('|'),m=merk.get(k);if(m&&Date.now()-m.z<6e5)return m.w;const w=await suche(art,s,schnell);merk.delete(k);merk.set(k,{z:Date.now(),w});if(merk.size>300)merk.delete(merk.keys().next().value);return w}
+async function suche(art,s,schnell){const out=[],err=[];const add=async f=>{try{out.push(...await f())}catch(e){err.push(e)}};const jobs=[];
  if(key&&art!=='Manga'){const m=t=>async()=>(await tm('/search/'+t,{query:s,include_adult:'false'})).results.filter(x=>art!=='Anime'||isAni(x)).slice(0,8).map(x=>({quelle:'TMDB',typ:t,id:x.id,titel:x.title||x.name,original:x.original_title||x.original_name||'',jahr:year(x.release_date||x.first_air_date),info:t==='tv'?(isAni(x)?'Anime':'Serie'):'Film',anime:isAni(x),beliebt:x.popularity||0,bild:x.poster_path?TIMG+'/t/p/w185'+x.poster_path:''}));
   if(art!=='Serie')jobs.push(m('movie'));if(art!=='Film')jobs.push(m('tv'))}
  else if(art==='Serie')jobs.push(async()=>{const r=await get(MAZE+'/search/shows?q='+encodeURIComponent(s));if(!r.ok)throw new Fehler(502,'TVmaze antwortet gerade nicht.');return(await r.json()).slice(0,8).map(({show:x})=>({quelle:'TVmaze',typ:'tv',id:x.id,titel:x.name,jahr:year(x.premiered),info:'Serie',bild:x.image?.medium||''}))});
- if(art==='Anime')jobs.push(async()=>(await ani('query($s:String){Page(perPage:8){media(search:$s,type:ANIME,isAdult:false){id title{romaji english}seasonYear startDate{year}episodes format coverImage{medium}}}}',{s})).Page.media.map(x=>({quelle:'AniList',typ:'anime',id:x.id,titel:x.title.english||x.title.romaji,original:x.title.romaji,jahr:x.seasonYear||x.startDate?.year||0,info:x.format==='MOVIE'?'Film':x.episodes?x.episodes+' Folgen':'Anime',bild:x.coverImage?.medium||''})));
+ if(art==='Anime'&&!(schnell&&key))jobs.push(async()=>(await ani('query($s:String){Page(perPage:8){media(search:$s,type:ANIME,isAdult:false){id title{romaji english}seasonYear startDate{year}episodes format coverImage{medium}}}}',{s})).Page.media.map(x=>({quelle:'AniList',typ:'anime',id:x.id,titel:x.title.english||x.title.romaji,original:x.title.romaji,jahr:x.seasonYear||x.startDate?.year||0,info:x.format==='MOVIE'?'Film':x.episodes?x.episodes+' Folgen':'Anime',bild:x.coverImage?.medium||''})));
  if(art==='Manga')jobs.push(async()=>(await ani('query($s:String){Page(perPage:12){media(search:$s,type:MANGA,isAdult:false){id title{romaji english}startDate{year}volumes format coverImage{medium}}}}',{s})).Page.media.filter(x=>x.format!=='NOVEL').slice(0,8).map(x=>({quelle:'AniList',typ:'manga',id:x.id,titel:x.title.english||x.title.romaji,original:x.title.romaji,jahr:x.startDate?.year||0,info:x.volumes?x.volumes+(x.volumes===1?' Band':' Bände'):'Manga',bild:x.coverImage?.medium||''})));
  if(!jobs.length)throw new Fehler(400,'Für Filme brauchst du einen TMDB Schlüssel. Trag ihn unter Statistik ein.',true);
  await Promise.all(jobs.map(add));if(err.length===jobs.length)throw err[0];out.sort((a,b)=>(b.quelle==='TMDB')-(a.quelle==='TMDB')||(b.beliebt||0)-(a.beliebt||0));return{treffer:out,hinweis:!key&&art==='Serie'?'Mit TMDB Schlüssel bekommst du deutsche Titel und Texte.':''}}
@@ -82,7 +85,7 @@ async function handle(req,res){const u=new URL(req.url,'http://x'),p=u.pathname,
   if(p==='/api/events'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});res.write(': da\n\n');res.profil=P;live.add(res);res.on('close',()=>live.delete(res));return}
   if(p.startsWith('/api/')&&req.headers['x-regal']!=='1')throw new Fehler(403,'Nicht erlaubt.');
   const art=['Film','Serie','Anime','Manga'].includes(g('art'))?g('art'):'Film';
-  if(p==='/api/search'&&g('q'))return send(res,200,await search(art,g('q')));if(p==='/api/details')return send(res,200,await details(g('quelle'),g('typ'),g('id')));if(p==='/api/auto'&&g('q'))return send(res,200,await auto(art,g('q'),+g('jahr')||0,!!g('fest')))}
+  if(p==='/api/search'&&g('q'))return send(res,200,await search(art,g('q'),!!g('schnell')));if(p==='/api/details')return send(res,200,await details(g('quelle'),g('typ'),g('id')));if(p==='/api/auto'&&g('q'))return send(res,200,await auto(art,g('q'),+g('jahr')||0,!!g('fest')))}
  const i=p.match(/^\/api\/items\/([\w.-]{1,60})$/);
  if(i&&m==='PUT'){const b=await json(req,262144);await change(P,n=>{n[i[1]]=b});return send(res,200,{})}
  if(i&&m==='DELETE'){await change(P,n=>{delete n[i[1]]});return send(res,200,{})}
@@ -90,6 +93,6 @@ async function handle(req,res){const u=new URL(req.url,'http://x'),p=u.pathname,
  if(pr&&m==='PUT'){await setProf(pr[1],await json(req,4096));return send(res,200,{})}
  if(pr&&m==='DELETE'){await delProf(pr[1]);return send(res,200,{})}
  if(p==='/api/cover'&&m==='POST')return send(res,200,{id:await cover(await bodyOf(req,8e6))});
- if(p==='/api/key'&&m==='PUT'){const k=String((await json(req,4096)).tmdb||'').trim();if(!/^[\w.-]{20,600}$/.test(k))throw new Fehler(400,'Das sieht nicht wie ein TMDB Schlüssel aus.');await tm('/configuration',{},k);await write(FK,JSON.stringify({tmdb:k}));key=k;return send(res,200,{})}
+ if(p==='/api/key'&&m==='PUT'){const k=String((await json(req,4096)).tmdb||'').trim();if(!/^[\w.-]{20,600}$/.test(k))throw new Fehler(400,'Das sieht nicht wie ein TMDB Schlüssel aus.');await tm('/configuration',{},k);await write(FK,JSON.stringify({tmdb:k}));key=k;merk.clear();return send(res,200,{})}
  throw new Fehler(404,'Nicht gefunden.')}
 http.createServer((q,r)=>handle(q,r).catch(e=>{if(!(e instanceof Fehler))console.error(e);if(!r.headersSent)send(r,e.status||500,{fehler:e instanceof Fehler?e.message:'Fehler auf dem Server.',stop:!!e.stop});else r.end()})).listen(PORT,()=>console.log('Filmregal läuft auf Port '+PORT));

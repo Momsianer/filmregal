@@ -13,6 +13,6 @@ function watch(c,f){const[u,q]=base(c);let run=false,again=false,dead=false,t;
 const db={ganz:true,doc(p){const[c,id]=p.split('/'),[u,q]=base(c),w=u+'/'+encodeURIComponent(id)+q;return{set:b=>api('PUT',w,b),delete:()=>api('DELETE',w)}},collection:c=>({onSnapshot:f=>watch(c,f),get:async()=>docs(await api('GET',base(c).join('')))})};
 const assets={upload:b=>api('POST','/api/cover',b,{'Content-Type':b.type})};
 const downloads={async save({filename,data}){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}};
-const finder={info:()=>api('GET','/api/info'),key:tmdb=>api('PUT','/api/key',{tmdb}),search:(art,q)=>api('GET','/api/search?'+new URLSearchParams({art,q})),get:({quelle,typ,id})=>api('GET','/api/details?'+new URLSearchParams({quelle,typ,id})),auto:(art,q,jahr,fest)=>api('GET','/api/auto?'+new URLSearchParams({art,q,jahr:jahr||'',fest:fest?1:''})).then(j=>j.titel?j:null)};
+const finder={info:()=>api('GET','/api/info'),key:tmdb=>api('PUT','/api/key',{tmdb}),search:(art,q,schnell)=>api('GET','/api/search?'+new URLSearchParams({art,q,schnell:schnell?1:''})),get:({quelle,typ,id})=>api('GET','/api/details?'+new URLSearchParams({quelle,typ,id})),auto:(art,q,jahr,fest)=>api('GET','/api/auto?'+new URLSearchParams({art,q,jahr:jahr||'',fest:fest?1:''})).then(j=>j.titel?j:null)};
 window.claude={use:async n=>({db,assets,downloads,finder})[n]||null};
 }
