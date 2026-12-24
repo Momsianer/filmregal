@@ -1,0 +1,1 @@
+{"name": "Mein Filmregal", "short_name": "Filmregal", "lang": "de", "start_url": "/", "display": "standalone", "background_color": "#171B26", "theme_color": "#171B26", "icons": [{"src": "/icon512.png", "sizes": "512x512", "type": "image/png"}]}

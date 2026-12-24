@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Läuft im Container. Holt die neueste Version von GitHub und richtet sie ein.
+# Titel, Cover und Schlüssel liegen in /var/lib/filmregal und werden nie ersetzt.
+# Startet die neue Version nicht richtig, kommt automatisch die alte zurück.
+set -Eeuo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH
+QUELLE=${QUELLE:-https://github.com/Momsianer/filmregal/archive/refs/heads/main.tar.gz}
+APP=/opt/filmregal; DATA=/var/lib/filmregal; UNIT=/etc/systemd/system/filmregal.service
+
+titel(){ node -e 'const f=process.argv[1],fs=require("fs");console.log(fs.existsSync(f)?Object.keys(JSON.parse(fs.readFileSync(f,"utf8"))).length:0)' "$DATA/items.json"; }
+laeuft(){ # Antwortet die App und kennt sie alle Titel?
+  local i
+  for i in $(seq 1 15); do
+    if node -e 'const n=+process.argv[1];(async()=>{const r=await fetch("http://127.0.0.1:8080/api/items");process.exit(r.ok&&Object.keys(await r.json()).length>=n?0:1)})().catch(()=>process.exit(1))' "$1"; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+main(){
+  [ "$(id -u)" = 0 ] || { echo "Bitte als root starten."; exit 1; }
+  TMP=$(mktemp -d /opt/filmregal.tmp.XXXXXX); trap 'rm -rf "$TMP"' EXIT
+  echo "Neueste Version wird geladen"
+  curl -fsSL --retry 3 -o "$TMP/neu.tgz" "$QUELLE" || { echo "Download fehlgeschlagen. Es wurde nichts geändert."; exit 1; }
+  mkdir "$TMP/neu"; tar -xzf "$TMP/neu.tgz" -C "$TMP/neu" --strip-components=1 --no-same-owner
+  node --check "$TMP/neu/app/server.js" && [ -s "$TMP/neu/app/public/index.html" ] && [ -s "$TMP/neu/system/filmregal.service" ] \
+    || { echo "Die neue Version ist unvollständig. Es wurde nichts geändert."; exit 1; }
+
+  id filmregal >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin filmregal
+  install -d -o filmregal -g filmregal -m 750 "$DATA"
+  ALT=nein; VORHER=0
+  if [ -d "$APP" ]; then
+    ALT=ja; systemctl stop filmregal || true
+    if ! VORHER=$(titel); then systemctl start filmregal || true; echo "Die Datei mit deinen Titeln ist nicht lesbar. Es wurde nichts geändert."; exit 1; fi
+    if [ -f "$DATA/items.json" ]; then cp -p "$DATA/items.json" "$DATA/vor_update.json"; fi
+    rm -rf "$APP.alt"; mv "$APP" "$APP.alt"
+    if [ -f "$UNIT" ]; then cp "$UNIT" "$APP.alt/filmregal.service"; fi
+  fi
+  chmod -R a+rX "$TMP/neu/app"; mv "$TMP/neu/app" "$APP"
+  install -m 644 "$TMP/neu/system/filmregal.service" "$UNIT"
+  systemctl daemon-reload; systemctl enable -q filmregal; systemctl restart filmregal || true
+
+  if laeuft "$VORHER"; then
+    install -m 755 "$TMP/neu/system/filmregal-update" /usr/bin/.filmregal-update.neu
+    mv /usr/bin/.filmregal-update.neu /usr/bin/filmregal-update
+    echo "Fertig. Version $(cat "$APP/VERSION"), $VORHER Titel übernommen."; exit 0
+  fi
+  journalctl -u filmregal -n 20 --no-pager || true
+  if [ "$ALT" = ja ]; then
+    echo "Die neue Version startet nicht richtig. Die alte wird zurückgeholt."
+    systemctl stop filmregal || true
+    rm -rf "$APP"; mv "$APP.alt" "$APP"
+    if [ -f "$APP/filmregal.service" ]; then install -m 644 "$APP/filmregal.service" "$UNIT"; fi
+    if [ -f "$DATA/vor_update.json" ]; then cp -p "$DATA/vor_update.json" "$DATA/items.json"; fi
+    systemctl daemon-reload; systemctl restart filmregal || true
+    laeuft "$VORHER" && echo "Die alte Version läuft wieder, alle $VORHER Titel sind da."
+  fi
+  exit 1
+}
+main "$@"

@@ -1,0 +1,16 @@
+[Unit]
+Description=Filmregal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=filmregal
+Environment=PORT=8080 DATA=/var/lib/filmregal
+ExecStart=/usr/bin/node /opt/filmregal/server.js
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
