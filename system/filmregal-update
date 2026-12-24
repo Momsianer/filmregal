@@ -7,11 +7,12 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH
 QUELLE=${QUELLE:-https://github.com/Momsianer/filmregal/archive/refs/heads/main.tar.gz}
 APP=/opt/filmregal; DATA=/var/lib/filmregal; UNIT=/etc/systemd/system/filmregal.service
 
-titel(){ node -e 'const f=process.argv[1],fs=require("fs");console.log(fs.existsSync(f)?Object.keys(JSON.parse(fs.readFileSync(f,"utf8"))).length:0)' "$DATA/items.json"; }
+titel(){ node -e 'const fs=require("fs"),d=process.argv[1];let n=0;for(const f of fs.existsSync(d)?fs.readdirSync(d):[])if(/^items(_[a-z0-9]+)?\.json$/.test(f))n+=Object.keys(JSON.parse(fs.readFileSync(d+"/"+f,"utf8"))).length;console.log(n)' "$DATA"; }
+sichern(){ rm -rf "$DATA/vor_update"; install -d -o filmregal -g filmregal -m 750 "$DATA/vor_update"; find "$DATA" -maxdepth 1 -name '*.json' ! -name vor_update.json -exec cp -p -t "$DATA/vor_update" {} +; }
 laeuft(){ # Antwortet die App und kennt sie alle Titel?
   local i
   for i in $(seq 1 15); do
-    if node -e 'const n=+process.argv[1];(async()=>{const r=await fetch("http://127.0.0.1:8080/api/items");process.exit(r.ok&&Object.keys(await r.json()).length>=n?0:1)})().catch(()=>process.exit(1))' "$1"; then return 0; fi
+    if node -e 'const n=+process.argv[1];(async()=>{const r=await fetch("http://127.0.0.1:8080/api/info");if(!r.ok)process.exit(1);const j=await r.json();process.exit(j.titel===undefined||j.titel>=n?0:1)})().catch(()=>process.exit(1))' "$1"; then return 0; fi
     sleep 1
   done
   return 1
@@ -30,8 +31,8 @@ main(){
   ALT=nein; VORHER=0
   if [ -d "$APP" ]; then
     ALT=ja; systemctl stop filmregal || true
-    if ! VORHER=$(titel); then systemctl start filmregal || true; echo "Die Datei mit deinen Titeln ist nicht lesbar. Es wurde nichts geändert."; exit 1; fi
-    if [ -f "$DATA/items.json" ]; then cp -p "$DATA/items.json" "$DATA/vor_update.json"; fi
+    if ! VORHER=$(titel); then systemctl start filmregal || true; echo "Eine Datei mit Titeln ist nicht lesbar. Es wurde nichts geändert."; exit 1; fi
+    sichern
     rm -rf "$APP.alt"; mv "$APP" "$APP.alt"
     if [ -f "$UNIT" ]; then cp "$UNIT" "$APP.alt/filmregal.service"; fi
   fi
@@ -50,7 +51,7 @@ main(){
     systemctl stop filmregal || true
     rm -rf "$APP"; mv "$APP.alt" "$APP"
     if [ -f "$APP/filmregal.service" ]; then install -m 644 "$APP/filmregal.service" "$UNIT"; fi
-    if [ -f "$DATA/vor_update.json" ]; then cp -p "$DATA/vor_update.json" "$DATA/items.json"; fi
+    find "$DATA/vor_update" -name '*.json' -exec cp -p -t "$DATA" {} +
     systemctl daemon-reload; systemctl restart filmregal || true
     laeuft "$VORHER" && echo "Die alte Version läuft wieder, alle $VORHER Titel sind da."
   fi

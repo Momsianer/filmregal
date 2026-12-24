@@ -22,11 +22,15 @@ pct exec CTID -- filmregal-update
 
 Der Befehl zum Installieren geht auch, er erkennt den vorhandenen Container.
 
-Titel, Cover und TMDB Schlüssel liegen getrennt von der App in `/var/lib/filmregal` und bleiben bei jedem Update erhalten. Vor jedem Update wird der Stand als `vor_update.json` kopiert. Startet eine neue Version nicht richtig, kommt die alte automatisch zurück.
+Titel, Cover und TMDB Schlüssel liegen getrennt von der App in `/var/lib/filmregal` und bleiben bei jedem Update erhalten. Vor jedem Update wird der Stand nach `vor_update` kopiert. Startet eine neue Version nicht richtig, kommt die alte automatisch zurück.
+
+## Profile
+
+Jede Person hat ihr eigenes Profil mit eigener Sammlung, Watchlist und Statistik. Das Gerät merkt sich die Auswahl.
 
 ## Wichtig
 
-Die App hat kein Passwort. Nur im Heimnetz oder über VPN nutzen und den Port nicht ins Internet freigeben.
+Die App hat kein Passwort, jeder im Netz kann jedes Profil öffnen. Nur im Heimnetz oder über VPN nutzen und den Port nicht ins Internet freigeben.
 
 ## Aufbau
 

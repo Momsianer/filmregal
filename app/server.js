@@ -3,15 +3,25 @@
 const http=require('http'),fs=require('fs'),fsp=fs.promises,path=require('path'),crypto=require('crypto');
 const PORT=+process.env.PORT||8080,DATA=process.env.DATA||path.join(__dirname,'data'),PUB=path.join(__dirname,'public');
 const TMDB=process.env.TMDB_URL||'https://api.themoviedb.org',TIMG=process.env.TMDB_IMG||'https://image.tmdb.org',ANI=process.env.ANI_URL||'https://graphql.anilist.co',MAZE=process.env.MAZE_URL||'https://api.tvmaze.com';
-const COV=path.join(DATA,'cover'),BAK=path.join(DATA,'sicherungen'),FI=path.join(DATA,'items.json'),FK=path.join(DATA,'schluessel.json');
+const COV=path.join(DATA,'cover'),BAK=path.join(DATA,'sicherungen'),FI=path.join(DATA,'items.json'),FK=path.join(DATA,'schluessel.json'),FP=path.join(DATA,'profile.json');
+// Titel vom ersten Profil liegen wie immer in items.json, die der anderen in items_ID.json
+const PI=/^[a-z0-9]{1,20}$/,fileOf=p=>p==='1'?FI:path.join(DATA,`items_${p}.json`),leer=o=>Object.assign(Object.create(null),o);
 const VERSION=(()=>{try{return fs.readFileSync(path.join(__dirname,'VERSION'),'utf8').trim()}catch{return''}})();
 fs.mkdirSync(COV,{recursive:true});fs.mkdirSync(BAK,{recursive:true});
 const load=(f,d)=>{if(!fs.existsSync(f))return d;try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch(e){console.error(`${f} ist beschädigt. Der Server startet nicht, damit nichts überschrieben wird. Sicherungen liegen in ${BAK}`);process.exit(1)}};
-let items=Object.assign(Object.create(null),load(FI,{})),key=load(FK,{}).tmdb||'';
+let profs=leer({1:{name:'',c:3},...load(FP,{})});const libs=new Map(Object.keys(profs).filter(p=>PI.test(p)).map(p=>[p,leer(load(fileOf(p),{}))]));let key=load(FK,{}).tmdb||'';
 class Fehler extends Error{constructor(s,m,stop){super(m);this.status=s;this.stop=stop}}
 async function write(f,t,mode=0o600){const h=await fsp.open(f+'.neu','w',mode);try{await h.writeFile(t);await h.sync()}finally{await h.close()}await fsp.rename(f+'.neu',f)}
 let q=Promise.resolve();
-const change=fn=>{const p=q.then(async()=>{const next=Object.assign(Object.create(null),items);fn(next);const day=new Date().toISOString().slice(0,10),b=path.join(BAK,day+'.json');if(!fs.existsSync(b)&&fs.existsSync(FI)){await fsp.copyFile(FI,b);const l=(await fsp.readdir(BAK)).filter(x=>/^\d{4}-\d\d-\d\d\.json$/.test(x)).sort();for(const x of l.slice(0,-30))await fsp.unlink(path.join(BAK,x))}await write(FI,JSON.stringify(next));items=next;for(const r of live)r.write('data: 1\n\n')});q=p.catch(()=>{});return p};
+const lock=fn=>{const p=q.then(fn);q=p.catch(()=>{});return p};
+const tell=p=>{for(const r of live)if(r.profil===p)r.write('data: 1\n\n')};
+const lib=p=>{const l=libs.get(p);if(!l)throw new Fehler(404,'Dieses Profil gibt es nicht.');return l};
+// Einmal am Tag den alten Stand aufheben, je Profil die letzten 30
+async function keep(p){const f=fileOf(p),e=p==='1'?'':'_'+p,b=path.join(BAK,new Date().toISOString().slice(0,10)+e+'.json');if(fs.existsSync(b)||!fs.existsSync(f))return;await fsp.copyFile(f,b);const l=(await fsp.readdir(BAK)).filter(x=>/^\d{4}-\d\d-\d\d/.test(x)&&x.slice(10)===e+'.json').sort();for(const x of l.slice(0,-30))await fsp.unlink(path.join(BAK,x))}
+const change=(p,fn)=>lock(async()=>{const n=leer(lib(p));fn(n);await keep(p);await write(fileOf(p),JSON.stringify(n));libs.set(p,n);tell(p)});
+const setProf=(id,b)=>lock(async()=>{const name=String(b.name||'').trim().slice(0,30);if(!name)throw new Fehler(400,'Der Name fehlt.');if(!profs[id]&&libs.size>=20)throw new Fehler(400,'Mehr als 20 Profile gehen nicht.');const n=leer(profs);n[id]={name,c:Math.max(0,Math.min(50,Math.floor(+b.c||0)))};await write(FP,JSON.stringify(n));profs=n;if(!libs.has(id))libs.set(id,leer(load(fileOf(id),{})));tell('profile')});
+// Gelöschte Profile bleiben als Datei im Ordner sicherungen
+const delProf=id=>lock(async()=>{if(id==='1')throw new Fehler(400,'Das erste Profil kann nicht gelöscht werden.');lib(id);const n=leer(profs);delete n[id];await write(FP,JSON.stringify(n));profs=n;libs.delete(id);if(fs.existsSync(fileOf(id)))await fsp.rename(fileOf(id),path.join(BAK,`geloescht_${id}_${Date.now()}.json`));tell('profile')});
 const live=new Set();setInterval(()=>{for(const r of live)r.write(': da\n\n')},25000).unref();
 const TY={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.woff2':'font/woff2','.webmanifest':'application/manifest+json'};
 const FILES=new Map();(function walk(d,u){for(const e of fs.readdirSync(d,{withFileTypes:true}))e.isDirectory()?walk(path.join(d,e.name),u+e.name+'/'):FILES.set(u+e.name,path.join(d,e.name))})(PUB,'/');
@@ -20,7 +30,7 @@ const json=async(r,m)=>{let j;try{j=JSON.parse((await bodyOf(r,m)).toString('utf
 const kind=b=>b[0]===0xff&&b[1]===0xd8?'jpg':b.toString('latin1',1,4)==='PNG'?'png':b.toString('latin1',0,4)==='RIFF'&&b.toString('latin1',8,12)==='WEBP'?'webp':'';
 async function cover(b){const k=kind(b);if(!k)throw new Fehler(415,'Dieses Bildformat geht nicht.');const id=crypto.createHash('sha256').update(b).digest('hex').slice(0,32)+'.'+k;await write(path.join(COV,id),b);return id}
 // Cover, die kein Titel mehr nutzt, nach 60 Tagen entfernen
-async function clean(){const u=new Set(Object.values(items).map(i=>i.c));for(const f of await fsp.readdir(COV)){const p=path.join(COV,f);if(!u.has(f)&&Date.now()-(await fsp.stat(p)).mtimeMs>60*864e5)await fsp.unlink(p)}}
+async function clean(){const u=new Set([...libs.values()].flatMap(l=>Object.values(l).map(i=>i.c)));for(const f of await fsp.readdir(COV)){const p=path.join(COV,f);if(!u.has(f)&&Date.now()-(await fsp.stat(p)).mtimeMs>60*864e5)await fsp.unlink(p)}}
 setInterval(()=>clean().catch(e=>console.error(e.message)),864e5).unref();
 
 const G={'action & adventure':['Action','Abenteuer'],'sci-fi & fantasy':['Science Fiction','Fantasy'],'war & politics':['Krieg'],liebesfilm:['Romanze'],kriegsfilm:['Krieg'],dokumentarfilm:['Dokumentation'],kriminalfilm:['Krimi'],adventure:['Abenteuer'],comedy:['Komödie'],mystery:['Mystery'],romance:['Romanze'],'sci-fi':['Science Fiction'],'science-fiction':['Science Fiction'],'slice of life':['Alltag'],sports:['Sport'],supernatural:['Übernatürlich'],psychological:['Psycho'],music:['Musik'],war:['Krieg'],crime:['Krimi'],family:['Familie'],espionage:['Agenten'],medical:['Medizin'],history:['Historie'],legal:['Justiz'],anime:[],ecchi:[],hentai:[],children:['Familie'],kids:['Familie'],'mahou shoujo':['Magical Girl'],western:['Western']};
@@ -59,19 +69,22 @@ async function auto(art,s,jahr,fest){const best=l=>{const y=x=>!jahr||Math.abs(x
  return x?details(x.quelle,x.typ,x.id):{}}
 
 const send=(r,s,b,h={})=>{r.writeHead(s,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...h});r.end(typeof b==='string'||Buffer.isBuffer(b)?b:JSON.stringify(b))};
-async function handle(req,res){const u=new URL(req.url,'http://x'),p=u.pathname,m=req.method,g=k=>(u.searchParams.get(k)||'').slice(0,200);
+async function handle(req,res){const u=new URL(req.url,'http://x'),p=u.pathname,m=req.method,g=k=>(u.searchParams.get(k)||'').slice(0,200),P=g('p')||'1';
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');
  if(m!=='GET'&&m!=='HEAD'&&req.headers['x-regal']!=='1')throw new Fehler(403,'Nicht erlaubt.');
  if(m==='GET'||m==='HEAD'){const f=FILES.get(p==='/'?'/index.html':p);if(f){const b=await fsp.readFile(f);return send(res,200,m==='HEAD'?'':b,{'Content-Type':TY[path.extname(f)]||'application/octet-stream','Cache-Control':f.endsWith('.woff2')?'max-age=31536000':'no-cache'})}
   const c=p.match(/^\/_blob\/([0-9a-f]{32}\.(jpg|png|webp))$/);if(c){try{return send(res,200,await fsp.readFile(path.join(COV,c[1])),{'Content-Type':c[2]==='jpg'?'image/jpeg':'image/'+c[2],'Cache-Control':'max-age=31536000, immutable'})}catch{throw new Fehler(404,'Nicht gefunden.')}}
-  if(p==='/api/items')return send(res,200,items);if(p==='/api/info')return send(res,200,{tmdb:!!key,version:VERSION});
-  if(p==='/api/events'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});res.write(': da\n\n');live.add(res);res.on('close',()=>live.delete(res));return}
+  if(p==='/api/items')return send(res,200,lib(P));if(p==='/api/profile')return send(res,200,profs);if(p==='/api/info')return send(res,200,{tmdb:!!key,version:VERSION,titel:[...libs.values()].reduce((n,l)=>n+Object.keys(l).length,0)});
+  if(p==='/api/events'){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});res.write(': da\n\n');res.profil=P;live.add(res);res.on('close',()=>live.delete(res));return}
   if(p.startsWith('/api/')&&req.headers['x-regal']!=='1')throw new Fehler(403,'Nicht erlaubt.');
   const art=['Film','Serie','Anime','Manga'].includes(g('art'))?g('art'):'Film';
   if(p==='/api/search'&&g('q'))return send(res,200,await search(art,g('q')));if(p==='/api/details')return send(res,200,await details(g('quelle'),g('typ'),g('id')));if(p==='/api/auto'&&g('q'))return send(res,200,await auto(art,g('q'),+g('jahr')||0,!!g('fest')))}
  const i=p.match(/^\/api\/items\/([\w.-]{1,60})$/);
- if(i&&m==='PUT'){const b=await json(req,262144);await change(n=>{n[i[1]]=b});return send(res,200,{})}
- if(i&&m==='DELETE'){await change(n=>{delete n[i[1]]});return send(res,200,{})}
+ if(i&&m==='PUT'){const b=await json(req,262144);await change(P,n=>{n[i[1]]=b});return send(res,200,{})}
+ if(i&&m==='DELETE'){await change(P,n=>{delete n[i[1]]});return send(res,200,{})}
+ const pr=p.match(/^\/api\/profile\/([a-z0-9]{1,20})$/);
+ if(pr&&m==='PUT'){await setProf(pr[1],await json(req,4096));return send(res,200,{})}
+ if(pr&&m==='DELETE'){await delProf(pr[1]);return send(res,200,{})}
  if(p==='/api/cover'&&m==='POST')return send(res,200,{id:await cover(await bodyOf(req,8e6))});
  if(p==='/api/key'&&m==='PUT'){const k=String((await json(req,4096)).tmdb||'').trim();if(!/^[\w.-]{20,600}$/.test(k))throw new Fehler(400,'Das sieht nicht wie ein TMDB Schlüssel aus.');await tm('/configuration',{},k);await write(FK,JSON.stringify({tmdb:k}));key=k;return send(res,200,{})}
  throw new Fehler(404,'Nicht gefunden.')}
